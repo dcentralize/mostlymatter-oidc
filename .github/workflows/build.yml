@@ -49,6 +49,7 @@ jobs:
           name: mostlymatter-amd64-v${{ matrix.version }}
           path: dist/*
           if-no-files-found: error
+          retention-days: 1
 
   test:
     name: test ${{ matrix.version }}
