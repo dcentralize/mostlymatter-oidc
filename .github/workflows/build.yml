@@ -5,6 +5,8 @@ on:
     branches:
       - main
   pull_request:
+  schedule:
+    - cron: "23 5 * * *"
   workflow_dispatch:
 
 permissions:
@@ -22,11 +24,25 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: read
-        run: echo "matrix=$(jq -c . versions.json)" >> "$GITHUB_OUTPUT"
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          matrix=$(./track.sh | jq -c '
+            (max_by(.version | split(".") | map(tonumber)).version) as $latest
+            | map(. + {latest: (.version == $latest)})
+          ')
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            released=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName --jq '[.[].tagName]')
+            matrix=$(jq -c --argjson released "$released" \
+              'map(select(("v" + .version + "-oidc") as $tag | $released | index($tag) | not))' <<<"$matrix")
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   build:
     name: build ${{ matrix.version }}
     needs: versions
+    if: needs.versions.outputs.matrix != '[]'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -55,46 +71,37 @@ jobs:
     name: test ${{ matrix.version }}
     needs: [versions, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.versions.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: mostlymatter-amd64-v${{ matrix.version }}
           path: dist
       - run: chmod +x "dist/mostlymatter-amd64-v${{ matrix.version }}"
-      - run: test/e2e.sh "${{ matrix.version }}"
-
-  release:
-    if: github.ref == 'refs/heads/main'
-    needs: [versions, test]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: dist
-          merge-multiple: true
-      - env:
+      - run: test/e2e.sh "${{ matrix.version }}" "${{ matrix.image }}"
+      - if: github.ref == 'refs/heads/main'
+        env:
           GH_TOKEN: ${{ github.token }}
-          MATRIX: ${{ needs.versions.outputs.matrix }}
+          VERSION: ${{ matrix.version }}
+          LATEST: ${{ matrix.latest }}
         run: |
-          jq -r '.[].version' <<<"$MATRIX" | while read -r version; do
-            tag="v${version}-oidc"
-            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              continue
-            fi
-            binary="dist/mostlymatter-amd64-v${version}"
-            mkdir -p "notice/$version"
-            cp "$binary.NOTICE.txt" "notice/$version/NOTICE.txt"
-            gh release create "$tag" "$binary" "$binary.sha512" LICENSE "notice/$version/NOTICE.txt" \
-              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" \
-              --notes "Mostlymatter ${version} with the OpenID Connect login, under AGPL-3.0 (see LICENSE and NOTICE.txt).
+          tag="v${VERSION}-oidc"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            exit 0
+          fi
+          binary="dist/mostlymatter-amd64-v${VERSION}"
+          mkdir notice
+          cp "$binary.NOTICE.txt" notice/NOTICE.txt
+          gh release create "$tag" "$binary" "$binary.sha512" LICENSE notice/NOTICE.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$tag" --latest="$LATEST" \
+            --notes "Mostlymatter ${VERSION} with the OpenID Connect login, under AGPL-3.0 (see LICENSE and NOTICE.txt).
 
           Source: this repository at ${tag}, applied by build.sh to $(cat "$binary.source")."
-          done

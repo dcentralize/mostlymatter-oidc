@@ -1,18 +1,14 @@
 #!/usr/bin/env bash
-# End-to-end test of dist/mostlymatter-amd64-v<version> in the team-edition
-# image from versions.json: Keycloak login, and the GitLab-to-OpenID migration
+# End-to-end test of dist/mostlymatter-amd64-v<version> in a team-edition
+# image of that version: Keycloak login, and the GitLab-to-OpenID migration
 # exactly as MIGRATE-FROM-GITLAB.md documents it.
-# Usage: test/e2e.sh <version>   (set DOCKER="sudo docker" if needed)
+# Usage: test/e2e.sh <version> <image>   (set DOCKER="sudo docker" if needed)
 set -euo pipefail
 
-version=${1:?usage: $0 <version>}
+version=${1:?usage: $0 <version> <image>}
+image=${2:?usage: $0 <version> <image>}
 repo=$(cd "$(dirname "$0")/.." && pwd)
 binary=$repo/dist/mostlymatter-amd64-v$version
-image=$(jq -r --arg v "$version" '.[] | select(.version == $v) | .image' "$repo/versions.json")
-if [ -z "$image" ]; then
-  echo "$version is not in versions.json" >&2
-  exit 1
-fi
 keycloak=quay.io/keycloak/keycloak:26.8.1@sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332
 postgres=postgres:16.15-alpine@sha256:0cefaabd882e42bcb2a2f3dc56d3ce4770560ba62fd7f197f1a2e008fd5731ab
 read -ra docker <<<"${DOCKER:-docker}"
