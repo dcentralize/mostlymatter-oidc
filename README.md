@@ -48,29 +48,24 @@ Mattermost's `NOTICE.txt`. It needs the Go version from `server/.go-version`.
 
 ## Supported versions
 
-`versions.json` lists one entry per release line: `line` is the version
-prefix the line follows (`12` follows every 12.x release), `version` the
-release built, and `image` the digest-pinned `mattermost-team-edition` image it
-is tested in.
+`track.sh` follows every release line that Mattermost still supports, as its
+[server release table](https://github.com/mattermost/mattermost/blob/master/docs/main/product-overview/mattermost-server-releases.mdx)
+lists them. For each line it picks the newest upstream release that `build.sh`
+can build and that has a `mattermost-team-edition` image, pinned by digest, to
+test in; a line without such a release waits until it has one.
 
-`.github/workflows/build.yml` builds and tests every entry on pull requests
-and pushes to `main`. `test/e2e.sh <version>` runs the binary from `dist/` in
-its image against Postgres and Keycloak: it logs a new user in twice and runs
-the account migration from `MIGRATE-FROM-GITLAB.md` on a GitLab SSO account
-with posts. On `main` the workflow then releases each listed version that has
-no release yet as `v<version>-oidc`, with its binary, sha512, `LICENSE` and
-Mattermost's `NOTICE.txt`; the release notes name the upstream source. A
-change to `patches/` or `build.sh` ships with the next version of each line.
+`.github/workflows/build.yml` builds and tests these versions on pull requests.
+`test/e2e.sh <version> <image>` runs the binary from `dist/` in the image
+against Postgres and Keycloak: it logs a new user in twice and runs the account
+migration from `MIGRATE-FROM-GITLAB.md` on a GitLab SSO account with posts. On
+`main`, daily and on every push, the workflow builds and tests only the
+versions that have no release yet and releases each one that passes as
+`v<version>-oidc`, with its binary, sha512, `LICENSE` and Mattermost's
+`NOTICE.txt`; the release notes name the upstream source. A change to
+`patches/` or `build.sh` ships with the next version of each line.
 
-`.github/workflows/track.yml` runs `track.sh` daily. It moves each line to
-its newest upstream release that `build.sh` can build and that has a
-team-edition image, then opens a pull request and starts the build and test
-run on it.
-
-To support another line, such as a new ESR, add an entry with its `line`,
-current `version` and `image` to `versions.json`. If a new major version
-changes the provider interface, add a `patches/openid-get-user-*.patch` for it
-and select it in `build.sh`.
+If a new major version changes the provider interface, add a
+`patches/openid-get-user-*.patch` for it and select it in `build.sh`.
 
 ## Run
 
